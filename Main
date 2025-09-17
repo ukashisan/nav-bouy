@@ -1,0 +1,93 @@
+#include <Adafruit_NeoPixel.h>
+#ifdef __AVR__
+#include <avr/power.h>
+#endif
+
+// Define pins
+#define LED_PIN     D4
+#define LDR_PIN     A0
+#define NUM_LEDS    42 // Updated for 42 LEDs on a 22" strip
+
+// Light threshold - YOU MUST CALIBRATE THIS
+const int LDR_DARK_THRESHOLD = 500; // Value below which = dark
+
+// Deep sleep time in microseconds
+const uint64_t SLEEP_INTERVAL = 10 * 60 * 1000000ULL; // 10 minutes * 60 seconds * 1,000,000 μs
+
+Adafruit_NeoPixel strip = Adafruit_NeoPixel(NUM_LEDS, LED_PIN, NEO_GRB + NEO_KHZ800);
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LDR_PIN, INPUT);
+
+  strip.begin();
+  strip.setBrightness(100); // <-- IMPORTANT: Limit brightness to save power!
+  strip.show(); // Initialize all pixels to 'off'
+
+  // The loop() function will run once after setup
+}
+
+void loop() {
+  // 1. Read the light sensor
+  int ldrValue = analogRead(LDR_PIN);
+  Serial.print("LDR Value: ");
+  Serial.println(ldrValue);
+
+  // 2. Decide: Flash or Sleep?
+  if (ldrValue < LDR_DARK_THRESHOLD) {
+    // IT IS DARK - Activate the light sequence
+    Serial.println("It's dark! Activating light.");
+    runLightSequence();
+    // After running the sequence, check light again before sleeping
+  } else {
+    // IT IS LIGHT - Go back to deep sleep to save power
+    Serial.println("It's light. Going to deep sleep for 10 minutes.");
+    turnLightOff();
+  }
+
+  // 3. Go to deep sleep until next check
+  Serial.println("Entering deep sleep...");
+  ESP.deepSleep(SLEEP_INTERVAL);
+}
+
+void runLightSequence() {
+  // This function runs one full flash cycle (e.g., 4 seconds)
+  unsigned long sequenceStartTime = millis();
+  const unsigned long sequenceDuration = 4000; // Run for 4 seconds
+
+  while (millis() - sequenceStartTime < sequenceDuration) {
+    flashPattern(); // This contains the non-blocking flash code
+  }
+  // After the sequence is done, return to loop() which will then sleep.
+}
+
+void flashPattern() {
+  // Non-blocking code for a 0.25s ON, 3.75s OFF flash
+  static unsigned long previousMillis = 0;
+  const long period = 4000;
+  const long flashDuration = 250;
+
+  unsigned long currentMillis = millis();
+
+  if (currentMillis - previousMillis >= period) {
+    previousMillis = currentMillis;
+  }
+
+  if (currentMillis - previousMillis < flashDuration) {
+    setAll(255, 0, 0); // RED
+  } else {
+    setAll(0, 0, 0);   // OFF
+  }
+  strip.show();
+}
+
+void setAll(byte red, byte green, byte blue) {
+  for (int i = 0; i < NUM_LEDS; i++) {
+    strip.setPixelColor(i, strip.Color(red, green, blue));
+  }
+}
+
+void turnLightOff() {
+  setAll(0, 0, 0);
+  strip.show();
+}
